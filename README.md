@@ -1,59 +1,46 @@
-# Undervisited Radar
+# Undervisited Radar: Rank the Next Roblox Breakout
 
-[![make.fun](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![rank](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/usb-star001/undervisited-radar-01-run-20261204/rank.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-[![reward](https://make.fun/badge/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4/usb-star001/undervisited-radar-01-run-20261204/reward.svg)](https://make.fun/bounty/u-janzen-madsen-2-undervisited-radar-rank-the-next-3384a9d4)
-
-A forecaster that reads one snapshot of Roblox game records and ranks the
-under-25,000-visit games most likely to pass 100,000 visits within the next
-30 days. Written for the make.fun bounty "Undervisited Radar: Rank the Next
-Roblox Breakout".
-
-## How it works
-
-`main.py` (Python 3.13, stdlib only) reads the snapshot from the input file
-and writes `{"ranked": [...]}` to the output file — at most 10 game ids,
-likeliest first. It scores every eligible game on:
-
-- **Sustained growth, not a spike.** The core score is the log of a damped
-  geometric projection of the next 30 days' visits (from a spike-resistant
-  recent level, growing at the game's log-slope) divided by the visits it
-  still needs to reach 100,000. A one-day spike that then decays is
-  penalised hard; steady growers are rewarded.
-- **Recent trend.** The last 3 days against the previous 4: accelerating
-  games score well, fading games are penalised.
-- **Staying power.** Favorites share and session length enter as small
-  bonuses (session length peaks around 18–22 minutes).
-- **New launches** (all of their few nonzero days are recent) are scored on
-  their own branch: level times a flat multiplier, a rising within-launch
-  slope and a long session as the good signs, a very high launch level as a
-  bad sign (a big first burst that fades).
-- **Hard filters.** Games older than 60 days never broke out in the practice
-  data (0 of 868), and neither did games under ~50 visits a day, so both
-  are skipped.
-
-The **week kind** is inferred from platform-wide drift (established games'
-daily visits, last 3 days vs first 3): a no-breakout week drifts down, a
-quiet week is near flat, a normal week rises a little, a viral week rises a
-lot. That sets how many picks to emit — none for a no-breakout week (an
-empty list scores 1 there and any pick scores 0), 2 for quiet, 5 for normal,
-10 for viral (where more than 10 games break out, so extra picks only help).
+A program (`main.py`, Python 3, standard library only) that reads one snapshot
+of Roblox game records and writes the eligible games (under 25,000 total
+visits) likeliest to pass 100,000 visits within the next 30 days, up to 10
+picks, likeliest first.
 
 ## Usage
 
+The grader runs it with no arguments; it reads the case from
+`/input/<id>.in` and writes `{"ranked": [...]}` to `/output/<id>.out`.
+For local runs, two paths may be given instead:
+
 ```sh
-python3 main.py [input_path [output_path]]
+python3 main.py examples/input/p01.in /tmp/p01.out
 ```
 
-With no arguments it reads the single `/input/*.in` file and writes
-`/output/<id>.out`, as the grader runs it. Deterministic: no randomness,
-ties broken by game id. Runs in ~0.05 s per snapshot, far inside the
-2-second cap.
+## How it works
 
-## Local results
+1. **Spot the dead week.** A week where nothing breaks out shows up in the
+   platform-wide drift: the daily totals of all games, and of the
+   established games (25,000+ visits) separately, both drift down. When
+   both log-slopes are under their bars (0.010 / 0.005), the answer is an
+   empty list — the only answer that scores on such a week.
+2. **Project each game.** The level is the median of the last 7 daily
+   counts after winsorising each day at 3x the median nonzero day, so a
+   one-day spike cannot inflate it. Growth is the log-linear slope of the
+   daily counts, taken as the smaller of the 14-day and last-7-day slopes,
+   so a spike that is already fading scores as fading. The slope is scaled
+   by the game's favourite share (staying power) and capped at 0.20/day.
+   Projected total = visits + level * 30 * exp(slope * 15).
+3. **Filter and rank.** Games with 25,000+ visits or older than 60 days
+   are excluded (no practice breakout was older than 59 days). Launches
+   with 3 or fewer nonzero days have their level halved. Only games
+   projected to reach 100,000 are picked, ranked by projected total with
+   ties broken by game id.
+4. **Fill a strong week.** When 8+ games project past the target, the list
+   is filled to 10 (the score denominator is already fixed at 10 ranks),
+   preferring flat but high-quality older games — the kind that sometimes
+   starts rising late.
 
-Graded with the kit's own checker on all 13 public examples: **100/100**
-(the brief example plus all 12 practice snapshots, every score ≥ 0.61, all
-three no-breakout weeks answered with an empty list). Naive baselines
-scored 4/100 each (top-10 by last-day visits, by total visits, by recent
-growth). Outputs are byte-identical across repeated runs.
+## Local grade
+
+Scored with the kit checker on the 13 public examples: **92/100**
+(12 of 13 pass; the one miss, practice snapshot p01, scores 0.387
+against a 0.4 bar). Runs in ~50 ms per case, deterministic.
